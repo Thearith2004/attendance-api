@@ -1,0 +1,95 @@
+services:
+  # =========================
+  # PostgreSQL Database
+  # =========================
+  db:
+    image: postgres:15-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-attendance_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-attendance_password}
+      POSTGRES_DB: ${POSTGRES_DB:-attendance_db}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-attendance_user} -d ${POSTGRES_DB:-attendance_db}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - attendance_network
+    restart: unless-stopped
+    mem_limit: 2g
+    cpus: "2.0"
+
+  # =========================
+  # FastAPI Application
+  # =========================
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    environment:
+      # Database
+      DATABASE_URL: postgresql://${POSTGRES_USER:-attendance_user}:${POSTGRES_PASSWORD:-attendance_password}@db:5432/${POSTGRES_DB:-attendance_db}
+
+      # Security / JWT
+      SECRET_KEY: ${SECRET_KEY:-dev-secret-key-change-in-production-min-32-chars-long}
+      ALGORITHM: HS256
+      ACCESS_TOKEN_EXPIRE_MINUTES: 1440
+
+      # App settings
+      ENVIRONMENT: ${ENVIRONMENT:-development}
+      PROJECT_NAME: Attendance Management API
+
+      # CORS
+      FRONTEND_URL: ${FRONTEND_URL:-http://localhost:3000}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000}
+      CORS_ALLOW_CREDENTIALS: "true"
+      CORS_ALLOW_METHODS: "*"
+      CORS_ALLOW_HEADERS: "*"
+
+      # Logging
+      LOG_LEVEL: INFO
+
+    ports:
+      - "${API_PORT:-8002}:8000"
+
+    depends_on:
+      db:
+        condition: service_healthy
+
+    volumes:
+      # Hot reload for development
+      - ./app:/app/app
+
+    networks:
+      - attendance_network
+
+    restart: unless-stopped
+    mem_limit: 1g
+    cpus: "1.0"
+
+    command: >
+      uvicorn app.main:app
+      --host 0.0.0.0
+      --port 8000
+      --reload
+
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+# =========================
+# Volumes
+# =========================
+volumes:
+  postgres_data:
+
+# =========================
+# Networks
+# =========================
+networks:
+  attendance_network:
+    driver: bridge
